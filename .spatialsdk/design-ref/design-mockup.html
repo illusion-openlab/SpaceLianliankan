@@ -1,0 +1,593 @@
+<title>SpaceLianliankan 设计稿 v4</title>
+<style>
+  :root{
+    --room-bg-0:#080a10;
+    --room-bg-1:#12161f;
+    --glass-fill:rgba(255,255,255,0.065);
+    --glass-fill-strong:rgba(255,255,255,0.11);
+    --glass-border:rgba(255,255,255,0.16);
+    --glass-border-strong:rgba(255,255,255,0.30);
+    --label-primary:#F2F5FA;
+    --label-secondary:rgba(242,245,250,0.64);
+    --label-tertiary:rgba(242,245,250,0.38);
+    --divider:rgba(255,255,255,0.12);
+    --accent-action:#4C8DFF;
+    --accent-action-dark:#3568D6;
+    --accent-error:#FF6161;
+    --ring-select:#EAF6FF;
+    --tile-1:#FF6B6A; /* coral   */
+    --tile-2:#FFB648; /* marigold */
+    --tile-3:#3BC9A8; /* jade    */
+    --tile-4:#5B8DEF; /* cornflower */
+    --font-ui: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:radial-gradient(120% 140% at 50% 18%, var(--room-bg-1) 0%, var(--room-bg-0) 62%);
+    color:var(--label-primary);
+    font-family:var(--font-ui);
+    min-height:100vh;
+    padding:28px 16px 40px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:18px;
+  }
+
+  .doc-head{
+    width:100%;
+    max-width:960px;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+  }
+  .doc-eyebrow{
+    font-size:12px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--label-tertiary);
+  }
+  .doc-title{
+    font-size:22px;
+    font-weight:650;
+    letter-spacing:-0.01em;
+    text-wrap:balance;
+  }
+  .doc-sub{
+    font-size:13.5px;
+    color:var(--label-secondary);
+    line-height:1.55;
+    max-width:74ch;
+  }
+  .doc-sub b{ color: var(--label-primary); font-weight: 650; }
+
+  /* ---- state switcher ---- */
+  .switcher{
+    display:flex;
+    gap:6px;
+    padding:5px;
+    border-radius:999px;
+    background:var(--glass-fill);
+    border:1px solid var(--glass-border);
+    backdrop-filter:blur(18px);
+    -webkit-backdrop-filter:blur(18px);
+    flex-wrap: wrap;
+  }
+  .switcher button{
+    font-family:var(--font-ui);
+    font-size:13px;
+    font-weight:600;
+    color:var(--label-secondary);
+    background:transparent;
+    border:none;
+    padding:8px 16px;
+    border-radius:999px;
+    cursor:pointer;
+    transition:background .18s ease, color .18s ease;
+  }
+  .switcher button:hover{ color:var(--label-primary); }
+  .switcher button:focus-visible{ outline:2px solid var(--accent-action); outline-offset:2px; }
+  .switcher button[aria-selected="true"]{
+    background:var(--glass-fill-strong);
+    color:var(--label-primary);
+    box-shadow: inset 0 0 0 1px var(--glass-border-strong);
+  }
+
+  /* ---- headset viewport ---- */
+  .viewport{
+    position:relative;
+    width:100%;
+    max-width:960px;
+    aspect-ratio:16/10;
+    border-radius:22px;
+    overflow:hidden;
+    background:
+      radial-gradient(65% 55% at 50% 30%, rgba(76,141,255,0.10) 0%, rgba(76,141,255,0) 60%),
+      linear-gradient(180deg, var(--room-bg-1) 0%, var(--room-bg-0) 100%);
+    box-shadow: 0 30px 80px -30px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(255,255,255,0.05);
+  }
+  .floor{
+    position:absolute; left:0; right:0; bottom:0; height:42%;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+    background-size: 46px 46px;
+    -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.85), transparent 92%);
+            mask-image: linear-gradient(180deg, rgba(0,0,0,0.85), transparent 92%);
+    transform: perspective(420px) rotateX(58deg);
+    transform-origin: top;
+    opacity:.55;
+  }
+
+  .scene{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    gap: 22px;
+    padding: 5% 4% 9%;
+  }
+
+  /* ---- start panel, id: start_panel — same slot the board will occupy later ---- */
+  .start-panel{
+    width:min(72%, 460px);
+    padding:40px 34px;
+    border-radius:26px;
+    background:var(--glass-fill);
+    border:1px solid var(--glass-border);
+    backdrop-filter:blur(22px);
+    -webkit-backdrop-filter:blur(22px);
+    box-shadow:
+      0 40px 70px -30px rgba(0,0,0,0.65),
+      0 0 60px -10px rgba(76,141,255,0.18);
+    text-align:center;
+    opacity:0;
+    display:none;
+    flex-direction:column;
+    align-items:center;
+    gap:22px;
+  }
+  .start-panel h1{
+    margin:0;
+    font-size:26px;
+    font-weight:700;
+    letter-spacing:-0.01em;
+  }
+  .start-panel .sp-best{
+    margin-top:-14px;
+    font-size:13px;
+    color:var(--label-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .start-panel button{
+    padding:13px 34px;
+    border:none; border-radius:12px;
+    background:linear-gradient(180deg, var(--accent-action), var(--accent-action-dark));
+    color:white;
+    font-family:var(--font-ui);
+    font-size:15px; font-weight:650;
+    cursor:pointer;
+  }
+
+  /* ---- board (Stage-anchored 3D content, id: board) ---- */
+  .board{
+    position:relative;
+    width:min(100%, 600px);
+    padding:22px;
+    border-radius:26px;
+    background:var(--glass-fill);
+    border:1px solid var(--glass-border);
+    backdrop-filter:blur(22px);
+    -webkit-backdrop-filter:blur(22px);
+    box-shadow:
+      0 40px 70px -30px rgba(0,0,0,0.65),
+      0 0 0 1px rgba(255,255,255,0.03) inset,
+      0 0 60px -10px rgba(76,141,255,0.18);
+    opacity:0;
+    display:none;
+    transition: filter .25s ease, opacity .25s ease;
+  }
+  .grid-wrap{ position:relative; }
+  .grid{
+    display:grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 7px;
+  }
+  .tile{
+    position:relative;
+    aspect-ratio:1;
+    border-radius:11px;
+    background:var(--glass-fill-strong);
+    border:1px solid var(--glass-border);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.10);
+  }
+  .tile svg{ width:58%; height:58%; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.35)); }
+
+  .viewport:not([data-state="start"]) .tile.cleared{
+    background:rgba(255,255,255,0.02);
+    border-style:dashed;
+    border-color:rgba(255,255,255,0.09);
+  }
+  .viewport:not([data-state="start"]) .tile.cleared svg{ display:none; }
+
+  /* origin-empty: temporarily vacated while its tile is being carried —
+     deliberately NOT dashed, so it reads differently from "cleared" */
+  .viewport[data-state="playing"] .tile.origin-empty{
+    background:rgba(255,255,255,0.035);
+  }
+  .viewport[data-state="playing"] .tile.origin-empty svg{ display:none; }
+
+  /* candidate: nearest drop target while dragging — lighter than the
+     carried tile's own ring, so the two highlights don't read as equal */
+  .viewport[data-state="playing"] .tile.candidate-ring{
+    box-shadow:
+      0 0 0 1.5px rgba(234,246,255,0.75),
+      0 0 12px 1px rgba(234,246,255,0.35),
+      inset 0 1px 0 rgba(255,255,255,0.12);
+    z-index:2;
+  }
+  /* the tile currently "in hand": lifted off the board, follows the ray,
+     stronger ring + shadow than the candidate it is hovering over */
+  .carried-tile{
+    position:absolute;
+    width:calc((100% - 7px*7) / 8);
+    aspect-ratio:1;
+    border-radius:11px;
+    background:var(--glass-fill-strong);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:
+      0 0 0 2px var(--ring-select),
+      0 14px 22px -6px rgba(0,0,0,0.55),
+      0 0 20px 3px rgba(234,246,255,0.5);
+    transform:scale(1.14) translateY(-6%);
+    z-index:3;
+    opacity:0;
+    transition:opacity .2s ease;
+  }
+  .carried-tile svg{ width:58%; height:58%; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.35)); }
+
+  .connect-line{
+    position:absolute; inset:0;
+    pointer-events:none;
+    overflow:visible;
+    opacity:0;
+    transition:opacity .2s ease;
+  }
+  .connect-line path{
+    fill:none;
+    stroke:var(--ring-select);
+    stroke-width:3;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+    filter:drop-shadow(0 0 6px rgba(234,246,255,0.75));
+  }
+
+  /* HUD reshuffle button, id: hud_reshuffle_button — hidden by default,
+     shown only in the "no move available" state (annotated, not a screenshot state) */
+  .hud-reshuffle{
+    position:absolute;
+    right:-14px; bottom:-14px;
+    display:none;
+    align-items:center; gap:6px;
+    padding:9px 16px 9px 13px;
+    border-radius:999px;
+    background:var(--glass-fill-strong);
+    border:1px solid var(--glass-border-strong);
+    backdrop-filter:blur(18px);
+    font-size:12.5px; font-weight:600; color:var(--label-primary);
+    box-shadow:0 12px 26px -10px rgba(0,0,0,0.6);
+  }
+
+  /* ---- HUD panel, id: hud_panel — beside the board, never over a tile ---- */
+  .hud-panel{
+    width:158px;
+    padding:16px 16px 14px;
+    border-radius:18px;
+    background:var(--glass-fill-strong);
+    border:1px solid var(--glass-border);
+    backdrop-filter:blur(20px);
+    -webkit-backdrop-filter:blur(20px);
+    box-shadow:0 24px 46px -20px rgba(0,0,0,0.6);
+    opacity:0;
+    display:none;
+  }
+  .hud-panel .hp-row{
+    display:flex; flex-direction:column; gap:2px;
+    padding:8px 0;
+    border-bottom:1px solid var(--divider);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-panel .hp-row:last-child{ border-bottom:none; padding-bottom:0; }
+  .hud-panel .hp-label{ font-size:11.5px; color:var(--label-secondary); }
+  .hud-panel .hp-value{ font-size:20px; font-weight:650; color:var(--label-primary); }
+  .hud-panel .hp-value.warn{ color:var(--accent-error); }
+  .hud-panel .hp-restart{
+    margin-top:12px;
+    width:100%;
+    padding:8px 0;
+    border:none; border-radius:999px;
+    background:var(--glass-fill);
+    border:1px solid var(--glass-border);
+    color:var(--label-primary);
+    font-family:var(--font-ui);
+    font-size:12px; font-weight:600;
+    cursor:pointer;
+  }
+
+  /* ---- result panel, id: result_panel ---- */
+  .result-panel{
+    position:absolute;
+    right:8%; top:50%; transform:translateY(-50%) translateX(24px);
+    width:250px;
+    padding:22px 22px 20px;
+    border-radius:20px;
+    background:var(--glass-fill-strong);
+    border:1px solid var(--glass-border-strong);
+    backdrop-filter:blur(24px);
+    -webkit-backdrop-filter:blur(24px);
+    box-shadow:0 30px 60px -20px rgba(0,0,0,0.7);
+    opacity:0;
+    pointer-events:none;
+    display:none;
+    transition:opacity .25s ease, transform .25s ease;
+  }
+  .result-panel .rp-title{
+    font-size:15px; font-weight:650; margin:0 0 14px;
+  }
+  .result-panel .rp-row{
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:13px; color:var(--label-secondary);
+    padding:9px 0;
+    border-bottom:1px solid var(--divider);
+    font-variant-numeric: tabular-nums;
+  }
+  .result-panel .rp-row:last-of-type{ border-bottom:none; }
+  .result-panel .rp-row b{
+    font-size:16px; color:var(--label-primary); font-weight:650;
+  }
+  .result-panel button{
+    margin-top:16px;
+    width:100%;
+    padding:11px 0;
+    border:none; border-radius:12px;
+    background:linear-gradient(180deg, var(--accent-action), var(--accent-action-dark));
+    color:white;
+    font-family:var(--font-ui);
+    font-size:14px; font-weight:650;
+    cursor:pointer;
+  }
+
+  /* ---- state visibility rules ---- */
+  .viewport[data-state="start"] .start-panel{ opacity:1; display:flex; }
+
+  .viewport[data-state="playing"] .board{ opacity:1; display:block; filter:none; }
+  .viewport[data-state="playing"] .hud-panel{ opacity:1; display:block; }
+  .viewport[data-state="playing"] .carried-tile{ opacity:1; }
+  .viewport[data-state="playing"] .connect-line{ opacity:1; }
+
+  .viewport[data-state="result-clear"] .board,
+  .viewport[data-state="result-allclear"] .board,
+  .viewport[data-state="result-failure"] .board{
+    opacity:1; display:block; filter:blur(3px) brightness(.72);
+  }
+  .viewport[data-state="result-clear"] .result-panel.clear,
+  .viewport[data-state="result-allclear"] .result-panel.allclear,
+  .viewport[data-state="result-failure"] .result-panel.failure{
+    opacity:1; display:block; pointer-events:auto; transform:translateY(-50%) translateX(0);
+  }
+
+  /* ---- legend ---- */
+  .legend{
+    width:100%; max-width:960px;
+    display:grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap:10px 22px;
+    padding:16px 18px;
+    border-radius:16px;
+    background:var(--glass-fill);
+    border:1px solid var(--glass-border);
+  }
+  .legend h3{
+    grid-column:1/-1;
+    margin:0 0 2px;
+    font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--label-tertiary); font-weight:650;
+  }
+  .legend-item{
+    display:flex; align-items:baseline; gap:8px;
+    font-size:12.5px; color:var(--label-secondary);
+  }
+  .legend-item code{
+    color:var(--label-primary);
+    font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size:12px;
+  }
+  .swatches{ display:flex; gap:6px; margin-top:2px;}
+  .swatch{ width:16px; height:16px; border-radius:5px; display:flex; align-items:center; justify-content:center; }
+  .swatch svg{ width:70%; height:70%; }
+</style>
+
+<div class="doc-head">
+  <div class="doc-eyebrow">SpaceLianliankan · 门禁 A 设计稿 · v4(加回关卡递进)</div>
+  <div class="doc-title">空间连连看 — 开始页 / 牌墙 + HUD / 三种结算</div>
+  <div class="doc-sub">
+    v4 在 v3 之上加回<b>关卡递进</b>——5 关固定配置，只调网格尺寸和时限，不引入新机制；外加 HUD"重新开始"按钮
+    和开始页历史最佳本地记录。"不做关卡递进"从最初的产品规划就写着，这次是明确推翻它，范围又扩大了一轮。
+    上方标签里 ①②③ 对应门禁 B 计划截取的三张验证截图；④⑤ 是全部通关/失败两种结算变体，
+    结构与 ③ 共用同一组件，只是文案/数值不同，不单独截图验证。
+  </div>
+</div>
+
+<div class="switcher" role="tablist" aria-label="预览状态切换">
+  <button role="tab" aria-selected="true" data-target="start">① 开始页</button>
+  <button role="tab" aria-selected="false" data-target="playing">② 进行中(牌墙+HUD+拖拽预览)</button>
+  <button role="tab" aria-selected="false" data-target="result-clear">③ 结算·过关</button>
+  <button role="tab" aria-selected="false" data-target="result-allclear">④ 结算·全部通关(未截图)</button>
+  <button role="tab" aria-selected="false" data-target="result-failure">⑤ 结算·失败(未截图)</button>
+</div>
+
+<div class="viewport" data-state="start" id="viewport">
+  <div class="floor"></div>
+  <div class="scene">
+    <div class="start-panel">
+      <h1>空间连连看</h1>
+      <div class="sp-best">历史最高分：1800</div>
+      <button>开始游戏</button>
+    </div>
+
+    <div class="board" id="board">
+      <div class="grid-wrap">
+        <div class="grid" id="grid"></div>
+        <svg class="connect-line" id="connectLine" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path id="connectPath" d=""></path>
+        </svg>
+        <div class="carried-tile" id="carriedTile"></div>
+      </div>
+      <div class="hud-reshuffle">↻ 重新排列</div>
+    </div>
+
+    <div class="hud-panel">
+      <div class="hp-row">
+        <span class="hp-label">关卡</span>
+        <span class="hp-value">3/5</span>
+      </div>
+      <div class="hp-row">
+        <span class="hp-label">剩余时间</span>
+        <span class="hp-value" id="hudTime">02:47</span>
+      </div>
+      <div class="hp-row">
+        <span class="hp-label">分值</span>
+        <span class="hp-value">400</span>
+      </div>
+      <button class="hp-restart">↺ 重新开始</button>
+    </div>
+
+    <div class="result-panel clear">
+      <div class="rp-title">过关！</div>
+      <div class="rp-row"><span>用时</span><b>02:14</b></div>
+      <div class="rp-row"><span>步数</span><b>37</b></div>
+      <div class="rp-row"><span>分值</span><b>800</b></div>
+      <button>下一关</button>
+    </div>
+
+    <div class="result-panel allclear">
+      <div class="rp-title">全部通关！</div>
+      <div class="rp-row"><span>总用时</span><b>08:52</b></div>
+      <div class="rp-row"><span>总分值</span><b>2400</b></div>
+      <button>回到开始页</button>
+    </div>
+
+    <div class="result-panel failure">
+      <div class="rp-title">时间到！</div>
+      <div class="rp-row"><span>已消除</span><b>16 / 24</b></div>
+      <div class="rp-row"><span>分值</span><b>1600</b></div>
+      <button>重新挑战</button>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <h3>元素对照(与 design-contract.md 的元素 id 一致)</h3>
+  <div class="legend-item"><code>start_panel</code>&nbsp;— 标题 + 历史最佳(如有)+ "开始游戏"按钮,点击后销毁并生成第 1 关牌墙</div>
+  <div class="legend-item"><code>board</code>&nbsp;— 玻璃牌墙面板,物理尺寸随关卡网格比例变化</div>
+  <div class="legend-item"><code>hud_panel</code>&nbsp;— 牌墙右侧常驻,关卡 N/5 + 剩余时间(≤10s 变色)+ 分值 + 重新开始按钮</div>
+  <div class="legend-item"><code>tile</code>&nbsp;— 单张牌(玻璃底 + 图案)</div>
+  <div class="legend-item"><code>tile(抓取跟随态)</code>&nbsp;— 图中飘在候选目标左上方的那张,跟随射线移动</div>
+  <div class="legend-item"><code>tile(原槽位临时空位)</code>&nbsp;— 牌被拿起后露出的空位,不加虚线(区别于已消除)</div>
+  <div class="legend-item"><code>tile(候选目标高亮态)</code>&nbsp;— 离射线落点最近的同图案牌,高亮弱于抓取态</div>
+  <div class="legend-item"><code>connect_line</code>&nbsp;— 原槽位→候选目标的连通预览线,连不通就不画</div>
+  <div class="legend-item"><code>tile(cleared)</code>&nbsp;— 已消除的空位(虚线描边)</div>
+  <div class="legend-item"><code>hud_reshuffle_button</code>&nbsp;— 卡住时右下角浮现(本稿未截图覆盖)</div>
+  <div class="legend-item"><code>result_panel</code>&nbsp;— 过关/全部通关/失败三种结局共用组件,文案与数值行不同</div>
+  <div class="legend-item" style="grid-column:1/-1; margin-top:6px;">
+    <span>4 种固定色相(各自 <code>.withVibrant(Vibrant.None)</code> 锁定,不随环境光变化)：</span>
+    <div class="swatches" id="colorSwatches"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var SHAPES = {
+    circle:   '<circle cx="12" cy="12" r="9"/>',
+    triangle: '<polygon points="12,3 21,20 3,20"/>',
+    square:   '<rect x="4" y="4" width="16" height="16" rx="3.5"/>',
+    diamond:  '<polygon points="12,2 22,12 12,22 2,12"/>',
+    star:     '<polygon points="12,2 14.7,9.1 22,9.1 16.2,13.6 18.4,21 12,16.7 5.6,21 7.8,13.6 2,9.1 9.3,9.1"/>',
+    hexagon:  '<polygon points="12,2 20,7 20,17 12,22 4,17 4,7"/>'
+  };
+  var COLORS = { 1:'var(--tile-1)', 2:'var(--tile-2)', 3:'var(--tile-3)', 4:'var(--tile-4)' };
+  var COLOR_NAMES = { 1:'珊瑚红 coral', 2:'万寿菊黄 marigold', 3:'碧玉绿 jade', 4:'矢车菊蓝 cornflower' };
+
+  // 48 cells = 24 patterns (6 shapes x 4 colors) x2, hand-placed (not solved, illustrative only)
+  var LAYOUT = [
+    ['circle',1],['triangle',3],['square',2],['diamond',4],['star',1],['hexagon',3],['circle',2],['triangle',4],
+    ['square',1],['diamond',2],['star',3],['hexagon',1],['circle',3],['triangle',2],['square',4],['diamond',1],
+    ['star',2],['hexagon',4],['circle',4],['triangle',1],['square',3],['diamond',3],['star',4],['hexagon',2],
+    ['triangle',3],['circle',1],['hexagon',3],['star',1],['diamond',4],['square',2],['triangle',4],['circle',2],
+    ['diamond',2],['square',1],['hexagon',1],['star',3],['triangle',2],['circle',3],['diamond',1],['square',4],
+    ['hexagon',4],['star',2],['triangle',1],['circle',4],['diamond',3],['square',3],['hexagon',2],['star',4]
+  ];
+  var CLEARED = [17, 46]; // a couple of already-matched empty slots, for a "mid-game" feel
+  var ORIGIN = 0;     // circle / coral (row0 col0) — the tile currently picked up
+  var CANDIDATE = 25; // circle / coral (row3 col1) — nearest same-pattern tile while dragging
+
+  // Every cell always gets its real icon in the DOM — the "start" tab's board
+  // (hidden, but present for the other tabs) still needs the full, pristine
+  // layout. cleared/origin-empty/candidate-ring are just marker classes; the
+  // CSS above decides which tabs actually show their special appearance.
+  var grid = document.getElementById('grid');
+  LAYOUT.forEach(function(entry, i){
+    var cell = document.createElement('div');
+    cell.className = 'tile';
+    var shape = entry[0], color = entry[1];
+    cell.innerHTML = '<svg viewBox="0 0 24 24" fill="'+COLORS[color]+'">'+SHAPES[shape]+'</svg>';
+    if (CLEARED.indexOf(i) !== -1) cell.classList.add('cleared');
+    if (i === ORIGIN) cell.classList.add('origin-empty');
+    if (i === CANDIDATE) cell.classList.add('candidate-ring');
+    grid.appendChild(cell);
+  });
+
+  // the carried tile hovers near its candidate drop target, offset so it
+  // visibly floats above the grid rather than sitting flush in a cell
+  var cols = 8, rows = 6;
+  function cellCenter(index){
+    var col = index % cols, row = Math.floor(index / cols);
+    return { x: (col + 0.5) / cols * 100, y: (row + 0.5) / rows * 100 };
+  }
+  var originPt = cellCenter(ORIGIN);
+  var candidatePt = cellCenter(CANDIDATE);
+  var carriedPt = { x: candidatePt.x - (100/cols)*0.35, y: candidatePt.y - (100/rows)*0.45 };
+
+  var originEntry = LAYOUT[ORIGIN];
+  var carriedEl = document.getElementById('carriedTile');
+  carriedEl.innerHTML = '<svg viewBox="0 0 24 24" fill="'+COLORS[originEntry[1]]+'">'+SHAPES[originEntry[0]]+'</svg>';
+  carriedEl.style.left = carriedPt.x + '%';
+  carriedEl.style.top = carriedPt.y + '%';
+  carriedEl.style.transform = 'translate(-50%, -50%) scale(1.14) translateY(-6%)';
+
+  // connect line: origin slot -> carried tile's current (floating) position, one turn
+  var path = 'M ' + originPt.x + ' ' + originPt.y + ' L ' + originPt.x + ' ' + carriedPt.y + ' L ' + carriedPt.x + ' ' + carriedPt.y;
+  document.getElementById('connectPath').setAttribute('d', path);
+
+  var swatchWrap = document.getElementById('colorSwatches');
+  [1,2,3,4].forEach(function(c){
+    var s = document.createElement('div');
+    s.className = 'swatch';
+    s.title = COLOR_NAMES[c];
+    s.style.background = 'rgba(255,255,255,0.08)';
+    s.innerHTML = '<svg viewBox="0 0 24 24" fill="'+COLORS[c]+'"><circle cx="12" cy="12" r="9"/></svg>';
+    swatchWrap.appendChild(s);
+  });
+
+  var viewport = document.getElementById('viewport');
+  var tabs = document.querySelectorAll('.switcher button');
+  tabs.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      tabs.forEach(function(b){ b.setAttribute('aria-selected', 'false'); });
+      btn.setAttribute('aria-selected', 'true');
+      viewport.setAttribute('data-state', btn.getAttribute('data-target'));
+    });
+  });
+})();
+</script>
