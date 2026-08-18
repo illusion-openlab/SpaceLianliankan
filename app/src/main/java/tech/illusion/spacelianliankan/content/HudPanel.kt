@@ -15,6 +15,9 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.haptic.controllerHapticFeedback
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 
 /** design-contract.md: level / countdown / score, always visible while playing, plus a restart-current
  * -level button. Countdown text turns `error` at <=10s (state list: not blinking, just recolored). */
@@ -49,7 +52,10 @@ fun HudPanelContent(
         Button(
             onClick = onRestart,
             colors = ButtonDefaults.buttonColors(containerColor = PicoTheme.colorScheme.fillLight),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .spatialHoverEffect(SpatialHoverStyle.Highlight)
+                .controllerHapticFeedback(),
         ) {
             Text(text = "↺ 重新开始", style = PicoTheme.typography.labelMedium)
         }

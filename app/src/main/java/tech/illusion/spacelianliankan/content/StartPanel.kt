@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.haptic.controllerHapticFeedback
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 
 /** design-contract.md: title + best-score line (only when a run has ever finished) + start button.
  * Occupies the slot the board will appear in once started. */
@@ -46,7 +49,14 @@ fun StartPanelContent(bestScore: Int?, onStart: () -> Unit) {
                     modifier = Modifier.padding(top = 14.dp),
                 )
             }
-            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().padding(top = 22.dp)) {
+            Button(
+                onClick = onStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 22.dp)
+                    .spatialHoverEffect(SpatialHoverStyle.Highlight)
+                    .controllerHapticFeedback(),
+            ) {
                 Text(text = "开始游戏", style = PicoTheme.typography.labelLarge)
             }
         }

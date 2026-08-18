@@ -33,6 +33,9 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.haptic.controllerHapticFeedback
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 import kotlinx.coroutines.delay
 import tech.illusion.spacelianliankan.game.GameClock
 import tech.illusion.spacelianliankan.game.LevelLibrary
@@ -465,7 +468,10 @@ private fun ReshuffleButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(containerColor = PicoTheme.colorScheme.fillLight),
-        modifier = modifier.padding(14.dp),
+        modifier = modifier
+            .padding(14.dp)
+            .spatialHoverEffect(SpatialHoverStyle.Highlight)
+            .controllerHapticFeedback(),
     ) {
         Text(text = "↻ 重新排列", style = PicoTheme.typography.labelMedium)
     }

@@ -14,6 +14,9 @@ import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.haptic.controllerHapticFeedback
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 
 /** [titleColor] is semantic (`passable` for a win, `error` for a timeout) so the outcome reads at a glance
  * before the player even reaches the stat rows — distinct from the theme's fixed accent (`interaction`),
@@ -90,7 +93,14 @@ fun ResultPanelContent(outcome: ResultOutcome, onPrimaryAction: () -> Unit) {
                 HorizontalDivider(color = PicoTheme.colorScheme.dividerLine)
             }
         }
-        Button(onClick = onPrimaryAction, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Button(
+            onClick = onPrimaryAction,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp)
+                .spatialHoverEffect(SpatialHoverStyle.Highlight)
+                .controllerHapticFeedback(),
+        ) {
             Text(text = buttonLabel, style = PicoTheme.typography.labelLarge)
         }
     }
