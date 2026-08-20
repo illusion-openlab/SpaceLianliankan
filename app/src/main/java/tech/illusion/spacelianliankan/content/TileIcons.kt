@@ -21,12 +21,17 @@ import kotlin.math.sin
  * Fixed game-content hues (design-contract.md element table): locked via `withVibrant(Vibrant.None)`
  * so a pair's identity never shifts with ambient light or the system Vibrant toggle — unlike
  * PicoTheme's adaptive semantic roles, which these deliberately are not.
+ *
+ * 2026-08-18 reskin: recolored to the "Neon Grid" cyberpunk palette alongside `SpaceTheme.kt`'s
+ * `SpaceLianliankanColorScheme`. The enum member names (CORAL/MARIGOLD/JADE/CORNFLOWER) are stable
+ * internal identifiers only — never shown to the player — so they're left as-is even though they no
+ * longer describe their assigned hue.
  */
 fun TileColor.toFixedColor(): Color = when (this) {
-    TileColor.CORAL -> Color(0xFFFF6B6A)
-    TileColor.MARIGOLD -> Color(0xFFFFB648)
-    TileColor.JADE -> Color(0xFF3BC9A8)
-    TileColor.CORNFLOWER -> Color(0xFF5B8DEF)
+    TileColor.CORAL -> Color(0xFF00F0FF)
+    TileColor.MARIGOLD -> Color(0xFFFFE94A)
+    TileColor.JADE -> Color(0xFF39FF88)
+    TileColor.CORNFLOWER -> Color(0xFFFF7A2E)
 }.withVibrant(Vibrant.None)
 
 /** Draws one of the 6 game-content shapes filling `modifier`'s bounds, in the given (already fixed) color. */

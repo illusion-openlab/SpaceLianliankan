@@ -14,13 +14,18 @@ import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
+/** Shared with [tech.illusion.spacelianliankan.content.BoardStage]'s window auto-size calc, so the
+ * WindowContainer's target size on the start screen can't drift out of sync with this panel's actual size. */
+internal val START_PANEL_WIDTH = 480.dp
+internal val START_PANEL_HEIGHT = 300.dp
+
 /** design-contract.md: title + best-score line (only when a run has ever finished) + start button.
  * Occupies the slot the board will appear in once started. */
 @Composable
 fun StartPanelContent(bestScore: Int?, onStart: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(width = 480.dp, height = 300.dp)
+            .size(width = START_PANEL_WIDTH, height = START_PANEL_HEIGHT)
             .spacePanel(26.dp)
             .padding(32.dp),
         contentAlignment = Alignment.Center,

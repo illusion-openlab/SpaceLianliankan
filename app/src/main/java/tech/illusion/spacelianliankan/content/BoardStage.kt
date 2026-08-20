@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,12 +28,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
+import com.pico.spatial.ui.platform.HandController
+import com.pico.spatial.ui.platform.HandControllerHapticType
+import com.pico.spatial.ui.platform.LocalHandControllerHaptic
+import com.pico.spatial.ui.platform.containers.WindowContainerScope
 import kotlinx.coroutines.delay
 import tech.illusion.spacelianliankan.game.GameClock
 import tech.illusion.spacelianliankan.game.LevelLibrary
@@ -43,9 +51,12 @@ import tech.illusion.spacelianliankan.game.TilePattern
 
 private const val TAG = "SpaceLianliankan"
 
-/** Width of the fixed right-hand column that hosts the HUD (200dp) or result panel (280dp) — fixed at the
- * wider of the two so switching between them never shifts the board's position in the window. */
-private val SIDE_COLUMN_WIDTH = 280.dp
+/** Outer inset around the whole start-card / status-bar+board layout, and the vertical gap between the top
+ * status bar and the board — named (not inlined at each call site) because [BoardStage]'s window auto-size
+ * calc has to add back exactly what these modifiers consume, or the WindowContainer's pinned size drifts
+ * out of sync with what's actually rendered inside it. */
+private val OUTER_PADDING = 24.dp
+private val CONTENT_GAP = 16.dp
 
 private sealed class GamePhase {
     data object NotStarted : GamePhase()
@@ -66,12 +77,22 @@ private sealed class GamePhase {
  * positions and lets the user move the whole window itself, the same way any other windowed app does.
  *
  * design-contract.md models `start_panel`/`board`/`hud_panel`/`result_panel` as four panels; this renders
- * them from two Compose slots in a `Row` instead — the left slot switches between start content and the
- * tile grid, the right slot switches between HUD and result content. The contract constrains what's shown
- * and when, not how many composables back it, and a screenshot can't tell the difference.
+ * them from Compose slots instead of one-Entity-per-panel — the contract constrains what's shown and when,
+ * not how many composables back it, and a screenshot can't tell the difference. Layout (2026-08-18): the
+ * start card is centered alone; once a level is running, a status bar (level/timer/score/restart) sits
+ * above the board instead of in a permanently-reserved side column, and a result outcome shows as a
+ * centered popup over a dimmed scrim instead of docking in that side column — so nothing takes up window
+ * real estate it isn't currently using.
+ *
+ * Declared as a `WindowContainerScope` extension (rather than a plain `@Composable`) solely so its body can
+ * call `Modifier.windowConstraints(...)` — that's a member extension on `WindowContainerConstraintsScope`,
+ * which `WindowContainerScope` implements, and it only resolves where that receiver is in scope. The
+ * `DefaultWindowContainer { PicoTheme { BoardStage() } }` call in Main.kt still works unchanged: PicoTheme's
+ * content lambda has no receiver of its own, so the implicit `WindowContainerScope` from the enclosing
+ * `DefaultWindowContainer` lambda stays reachable through it.
  */
 @Composable
-fun BoardStage() {
+fun WindowContainerScope.BoardStage() {
     val context = LocalContext.current
     val progressStore = remember { ProgressStore(context) }
 
@@ -140,64 +161,106 @@ fun BoardStage() {
         }
     }
 
+    // design-style: window auto-sizing — the WindowContainer used to stay pinned at a size sized for the
+    // widest level (manifest defaultsize) no matter what was actually on screen, which is what made the
+    // start card and any level narrower than the widest one look adrift in a sea of dead black space.
+    // resizetype="2" (ContentSize) in the manifest lets this exact width/height pin the container instead
+    // of only flooring it, so it shrinks for the small start card and grows per-level with the board.
+    val showStart = phase is GamePhase.NotStarted || engine == null
+    val windowSize = if (showStart) {
+        DpSize(START_PANEL_WIDTH + OUTER_PADDING * 2, START_PANEL_HEIGHT + OUTER_PADDING * 2)
+    } else {
+        val config = LevelLibrary.forLevel(currentLevel)
+        val board = boardSize(config.cols, config.rows)
+        DpSize(
+            width = board.width + OUTER_PADDING * 2,
+            height = TOP_STATUS_BAR_HEIGHT + CONTENT_GAP + board.height + OUTER_PADDING * 2,
+        )
+    }
+
     // design-style: opaque-root — manifest windowcontainer.materialbackground is off (see AndroidManifest),
     // so nothing else paints this window's background. The approved mockup calls for a deliberate
     // deep-space canvas (SpaceLianliankanColorScheme.fillSecondary), not the system's ambient-adaptive
     // glass; the starfield is the cheap atmosphere that actually makes it read as "space" rather than
     // just a flat dark rectangle.
     Box(
-        modifier = Modifier.fillMaxSize().background(PicoTheme.colorScheme.fillSecondary),
+        modifier = Modifier
+            .background(PicoTheme.colorScheme.fillSecondary)
+            .windowConstraints(width = windowSize.width, height = windowSize.height),
     ) {
-        StarfieldBackground(modifier = Modifier.fillMaxSize())
+        StarfieldBackground()
 
-        Row(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                val currentTick = tick // read so this slot recomposes on every tick/match/reshuffle
-                val e = engine
-                val isFrozen = phase is GamePhase.Failed
-                if (phase is GamePhase.NotStarted || e == null) {
-                    StartPanelContent(bestScore = progressStore.bestScore(), onStart = { startNewGame() })
-                } else {
-                    BoardGridContent(
-                        engine = e,
-                        tick = currentTick,
-                        frozen = isFrozen || phase !is GamePhase.Playing,
-                        onMatchAttempt = ::onMatchAttempt,
-                        onReshuffle = { e.reshuffle(); tick++ },
+        if (showStart) {
+            // No reserved side column here — the start card is the only thing on screen, so the window
+            // should hug just this, not the board+HUD footprint used once a level starts.
+            Box(
+                modifier = Modifier.fillMaxSize().padding(OUTER_PADDING),
+                contentAlignment = Alignment.Center,
+            ) {
+                StartPanelContent(bestScore = progressStore.bestScore(), onStart = { startNewGame() })
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize().padding(OUTER_PADDING)) {
+                val currentTick = tick // read so this recomposes on every tick/match/reshuffle
+                val c = clock
+                if (c != null) {
+                    TopStatusBarContent(
+                        level = currentLevel,
+                        levelCount = LevelLibrary.levelCount,
+                        remainingTimeText = c.formatted(),
+                        isLowTime = c.isLowTime,
+                        score = cumulativeScore,
+                        // null (not disabled) while a result popup owns the screen: hides the button rather
+                        // than just graying it out, so there's nothing interactive left under the scrim below
+                        // that a stray tap through it could still hit.
+                        onRestart = if (phase is GamePhase.Playing) ({ startLevel(currentLevel) }) else null,
                     )
                 }
-            }
-            Box(modifier = Modifier.width(SIDE_COLUMN_WIDTH), contentAlignment = Alignment.Center) {
-                @Suppress("UNUSED_VARIABLE") val currentTick = tick // see left slot: same reason
-                val c = clock
-                when (val p = phase) {
-                    is GamePhase.Playing -> if (c != null) {
-                        HudPanelContent(
-                            level = currentLevel,
-                            levelCount = LevelLibrary.levelCount,
-                            remainingTimeText = c.formatted(),
-                            isLowTime = c.isLowTime,
-                            score = cumulativeScore,
-                            onRestart = { startLevel(currentLevel) },
+                Spacer(modifier = Modifier.height(CONTENT_GAP))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val e = engine
+                    val isFrozen = phase is GamePhase.Failed
+                    if (e != null) {
+                        BoardGridContent(
+                            engine = e,
+                            tick = currentTick,
+                            frozen = isFrozen || phase !is GamePhase.Playing,
+                            onMatchAttempt = ::onMatchAttempt,
+                            onReshuffle = { e.reshuffle(); tick++ },
                         )
                     }
-                    is GamePhase.Cleared -> ResultPanelContent(
-                        outcome = ResultOutcome.Cleared(p.elapsedSeconds, p.moves, p.score),
-                        onPrimaryAction = { startLevel(currentLevel + 1) },
-                    )
-                    is GamePhase.AllClear -> ResultPanelContent(
-                        outcome = ResultOutcome.AllClear(p.totalElapsedSeconds, p.totalScore),
-                        onPrimaryAction = { phase = GamePhase.NotStarted },
-                    )
-                    is GamePhase.Failed -> ResultPanelContent(
-                        outcome = ResultOutcome.Failed(p.pairsCleared, p.pairsTotal, p.score),
-                        onPrimaryAction = { startLevel(currentLevel) },
-                    )
-                    is GamePhase.NotStarted -> Unit // nothing docked beside the start page
+                }
+            }
+
+            // design-contract.md's `result_panel` used to dock in the side column; it's now a centered popup
+            // drawn as a sibling AFTER the Column above, so it z-orders on top of the frozen status bar/board
+            // instead of competing with them for space. The scrim is a plain (non-interactive) Box, which is
+            // safe only because `onRestart` above and BoardGridContent's own drag handling are both already
+            // disabled whenever a result phase is showing — there's nothing left underneath for a stray tap
+            // to reach.
+            val resultPhase = phase
+            if (resultPhase is GamePhase.Cleared || resultPhase is GamePhase.AllClear || resultPhase is GamePhase.Failed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(PicoTheme.colorScheme.fillSecondary.copy(alpha = 0.72f)),
+                )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    when (resultPhase) {
+                        is GamePhase.Cleared -> ResultPanelContent(
+                            outcome = ResultOutcome.Cleared(resultPhase.elapsedSeconds, resultPhase.moves, resultPhase.score),
+                            onPrimaryAction = { startLevel(currentLevel + 1) },
+                        )
+                        is GamePhase.AllClear -> ResultPanelContent(
+                            outcome = ResultOutcome.AllClear(resultPhase.totalElapsedSeconds, resultPhase.totalScore),
+                            onPrimaryAction = { phase = GamePhase.NotStarted },
+                        )
+                        is GamePhase.Failed -> ResultPanelContent(
+                            outcome = ResultOutcome.Failed(resultPhase.pairsCleared, resultPhase.pairsTotal, resultPhase.score),
+                            onPrimaryAction = { startLevel(currentLevel) },
+                        )
+                        else -> Unit
+                    }
                 }
             }
         }
@@ -207,6 +270,14 @@ fun BoardStage() {
 private val CELL_SIZE = 70.dp
 private val CELL_GAP = 7.dp
 private val BOARD_PADDING = 30.dp
+
+/** Shared by [BoardStage]'s window auto-size calc and [BoardGridContent]'s own `Modifier.size` — a single
+ * source for this math keeps the WindowContainer's pinned size from drifting out of sync with what the
+ * board actually renders at. */
+private fun boardSize(cols: Int, rows: Int): DpSize = DpSize(
+    width = CELL_SIZE * cols + CELL_GAP * (cols - 1) + BOARD_PADDING * 2,
+    height = CELL_SIZE * rows + CELL_GAP * (rows - 1) + BOARD_PADDING * 2,
+)
 
 /**
  * The tile grid plus the grab-carry-drop interaction (design-contract.md §2/§3): ray-point + pinch grabs
@@ -227,6 +298,15 @@ private fun BoardGridContent(
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
+    // detectSpatialDragGesture's SpatialDragValue only exposes interaction *modality* (pinch/poke/gaze/ray
+    // — InteractionKind), not which physical controller is acting, so there's no reliable way to target
+    // just the active hand here. Pulsing both is the safe compromise: the idle controller buzzing briefly
+    // is harmless, the active one getting nothing would not be.
+    val controllerHaptic = LocalHandControllerHaptic.current
+    fun pulseHaptic(type: HandControllerHapticType) {
+        controllerHaptic.feedback(type, HandController.Left)
+        controllerHaptic.feedback(type, HandController.Right)
+    }
     var dragOrigin by remember(engine) { mutableStateOf<Pt?>(null) }
     var pointerPx by remember(engine) { mutableStateOf(Offset.Zero) }
     // Same pattern but the connectivity rule rejects it — visually indistinguishable from a genuine bug
@@ -311,6 +391,11 @@ private fun BoardGridContent(
 
     val origin = dragOrigin
     val candidate = origin?.let { o -> overlapCell(pointerPx)?.takeIf { it != o && engine.tileAt(it) != null } }
+    // Fires once per distinct candidate value (LaunchedEffect restarts only when its key actually changes),
+    // so this pulses on each new "now targeting this tile" lock, not on every pointer-move recomposition.
+    LaunchedEffect(candidate) {
+        if (candidate != null) pulseHaptic(HandControllerHapticType.Hover)
+    }
     // engine.canMatch(a, b) is (a != b) && tileAt(a) == tileAt(b) && canConnect(a, b) — candidate is
     // already known distinct and occupied, so only the pattern check remains before finding the real
     // route (findPath is canConnect's own implementation, so this does no extra connectivity work).
@@ -322,12 +407,11 @@ private fun BoardGridContent(
     val previewMatches = matchPath != null
     val isStuck = !frozen && !engine.hasAnyValidMove()
 
-    val boardWidth = CELL_SIZE * engine.cols + CELL_GAP * (engine.cols - 1) + BOARD_PADDING * 2
-    val boardHeight = CELL_SIZE * engine.rows + CELL_GAP * (engine.rows - 1) + BOARD_PADDING * 2
+    val board = boardSize(engine.cols, engine.rows)
 
     Box(
         modifier = Modifier
-            .size(width = boardWidth, height = boardHeight)
+            .size(board)
             .spacePanel(26.dp)
             .then(
                 if (frozen) {
@@ -355,6 +439,7 @@ private fun BoardGridContent(
                                 if (cell != null && engine.tileAt(cell) != null) {
                                     dragOrigin = cell
                                     pointerPx = cellCenterPx(cell)
+                                    pulseHaptic(HandControllerHapticType.Press)
                                 }
                             },
                             onDragEnd = { _ ->
@@ -362,6 +447,7 @@ private fun BoardGridContent(
                                 if (o != null) {
                                     val target = overlapCell(pointerPx)
                                     val matched = target != null && engine.tryMatch(o, target)
+                                    if (matched) pulseHaptic(HandControllerHapticType.Press)
                                     if (!matched && target != null && target != o && engine.tileAt(o) == engine.tileAt(target)) {
                                         showBlockedHint = true
                                     }
@@ -434,6 +520,9 @@ private fun TileCell(tile: TilePattern?, hiddenForDrag: Boolean, isCandidate: Bo
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(11.dp))
+            // design-contract.md §3: hover reads as "轻微放大 + 描边浮现" — gated to actual grabbable tiles
+            // (occupied, not the one currently lifted) so hovering an empty/hidden slot doesn't highlight it.
+            .spatialHoverEffect(enabled = tile != null && !hiddenForDrag, style = SpatialHoverStyle.Highlight)
             .background(
                 // A fraction of the slot's OWN alpha, not a hardcoded absolute value — fillTertiary is
                 // already a low-alpha glass tint in the dark theme (SpaceTheme.kt), so a fixed 0.15f here

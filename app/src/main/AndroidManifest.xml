@@ -17,12 +17,14 @@
         android:roundIcon="@mipmap/ic_spatial_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.SpaceLianliankanTheme"
-        tools:targetApi="31">
+        tools:targetApi="31"
+        android:localeConfig="@xml/locales_config">
 
         <activity
             android:name=".platform.LaunchActivity"
             android:exported="true"
-            android:theme="@style/Theme.SpaceLianliankanTheme">
+            android:theme="@style/Theme.SpaceLianliankanTheme"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -47,12 +49,14 @@
                 android:name="pico.spatial.windowcontainer.style"
                 android:value="1" />
 
-            <!-- Default size of the WindowContainer, "[width]x[height]" in the unit below. Sized for the
-                 widest level (8 columns, ~669dp board) plus the fixed 280dp side column, the 24dp gap
-                 between them, and 24dp of outer padding on every side. -->
+            <!-- Default size of the WindowContainer, "[width]x[height]" in the unit below. This only matters
+                 for the very first frame — BoardStage.kt pins the real size every recomposition via
+                 Modifier.windowConstraints (see "Resize type" below), sized to whatever's actually on
+                 screen (start card vs. current level's board). Set here to match the start screen's card
+                 (480dp) + 24dp outer padding on every side, since that's what's showing on launch. -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.defaultsize"
-                android:value="1040x580" />
+                android:value="528x348" />
 
             <!-- Unit of default size for the WindowContainer
                  "dp" — uses density-independent pixels (default)
@@ -67,9 +71,15 @@
                 "1": ContainerResizeType.ContentMinSize, constrains that WindowContainer's size cannot be smaller than root view's minSize (default)
                 "2": ContainerResizeType.ContentSize, constrains that WindowContainer's size cannot be smaller than root view's minSize and cannot be larger than root view's maxSize (default)
              -->
+            <!-- "2" (2026-08-18): the window used to sit fixed at defaultsize no matter what was on screen
+                 (huge dead space around the small start card, and around any level narrower than the widest
+                 one) because resizetype="1" only enforces a floor, so a smaller Modifier.windowConstraints
+                 value than defaultsize had no effect. ContentSize enforces both floor and ceiling, so the
+                 exact width/height BoardStage.kt passes to Modifier.windowConstraints each recomposition
+                 actually shrinks (not just grows) the container to match current content. -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.resizetype"
-                android:value="1" />
+                android:value="2" />
 
             <!-- Resize restriction of the WindowContainer
                 "0": ContainerResizeRestriction.NonUniformResizable, the WindowContainer can be resized freely along any axis (default)
@@ -107,15 +117,13 @@
                 android:name="pico.spatial.windowcontainer.materialbackground"
                 android:value="0" />
 
-        </activity>
-
-        <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
-        <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
-
-        <!-- Turn on SpatialUI's own logger. Its default level is None, so it discards even
+        </activity><!-- Turn on SpatialUI's own logger. Its default level is None, so it discards even
              its own errors; SpaceCube's first gesture failure left nothing in logcat at all
              because of this. Keep it on while the app is under development. -->
         <meta-data android:name="pico.spatial.ui.Logger" android:value="1" />
+
+        <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
+        <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
     </application>
 
 </manifest>

@@ -42,12 +42,72 @@
 
 - **验证缺口（仍然存在，交给下一个 session/用户之前必须读）**：agent 没有工具能模拟真实的头显注视+捏合拖拽手势，`adb shell input tap/swipe` 在模拟器上偶尔能摸到输入管线（logcat 能看到 `SpaceInteractionKindExtra` 被访问）但点不准 `SpatialUI` 按钮、也不能可靠模拟一次完整拖拽，还曾经意外把 App 挤出前台（原因不明，未复现）。**目前所有拖拽相关的验证都是靠用户在模拟器上用鼠标实际操作 + 复盘 `Log.e` 埋点日志（`dragStart`/`dragEnd`，见 `BoardGridContent`）完成的，agent 自己一次都没能独立复现过一次成功的拖拽**。这两处埋点日志目前还留在代码里（`Log.e(TAG, "dragStart ...")` / `"dragEnd ..."`），不是临时钩子，是长期诊断用的，不需要删
 
+### 2026-08-18：赛博朋克换肤（"Neon Grid"，纯配色，不改玩法）
+
+用户要一版赛博风主题色。先用 Artifact 做了 3 版方向差异明显的配色预览（Neon Grid 紫黑+品红/青、Acid Terminal 近黑绿单色、Chrome & Amber 冷钢灰+暖琥珀），每版都用游戏真实面板结构渲染，不是抽象色块——用户选了 Neon Grid，并确认牌面 4 色一起换。
+
+改动：`content/SpaceTheme.kt` 的 `SpaceLianliankanColorScheme`（9 个语义角色换成紫黑底+品红高亮+青色按钮）、`content/TileIcons.kt` 的 `toFixedColor()`（4 个牌面固定色换成电光青/霓虹黄/荧光绿/霓虹橙）、`design-contract.md` §2 同步了新的牌面色值（纯数据更新，没进契约版本号——跟 2026-08-13 那次深色太空换肤一个先例：纯配色/表面改动不算契约版本事件，只有玩法范围变化才进版本号）。
+
+几个不是照抄 Artifact 预览、而是回头看代码后特意保留/调整的地方：
+- `fillTertiary`（格子底色）和 `dividerLine`（分隔线）**保留了原来的半透明白色叠加机制**，没有换成实色——`TileCell` 的"空/隐藏"态是这两个值自身 alpha 的一个分数，换成实色会让那套推导失效
+- `labelSecondary`/`labelTertiary`/`labelQuaternary` **保留了"跟 labelPrimary 同色相、只降 alpha"这个机制**（分别 ~64%/~38%/~24%），没有单独挑灰紫色——这样三级文字始终是同一色系不同深浅，不是三个不相关的灰色
+- `fillLight`（按钮底色 + 提示条底色）**没有选 Artifact 预览里最亮的青色**，选了饱和度高但没那么亮的中调青——因为这个值同时是 `InfoBanner`（"已重新洗牌"提示条）的背景，上面还要叠 `labelPrimary` 的近白色文字，太亮的青会让文字糊掉
+- `passable`（全部通关的绿色）从原来的 `#3FCF7A` 挪到了更偏青的 `#2EE6A8`——因为新牌面色里加了一个荧光绿 `#39FF88`，跟旧的 `passable` 太接近，容易在视觉上混
+
+验证情况：`./gradlew assembleDebug` + `testDebugUnitTest` 全绿（纯颜色值改动，没有任何测试覆盖颜色本身，这里只是确认没引入语法/类型错误、没有其它测试被意外改坏）。**没有任何真机/模拟器视觉截图**，同样受这个项目一直以来的"agent 摸不了 SpatialUI"限制——新配色实际观感如何，仍然需要人工装机确认。
+
+### 2026-08-18：窗口改成随内容自适应尺寸（不是纯配色，是尺寸/布局改动）
+
+用户反馈截图：开始页那张 480×300dp 的卡片被摆在一个固定 1040×580dp 的大窗口正中央，四周全是没用上的黑色空间；进游戏后小关卡（如第 1 关只有 4 列）同样在这个大窗口里显得很空。根因是 manifest 里 `pico.spatial.windowcontainer.defaultsize="1040x580"` 是按"最宽的关卡（8 列棋盘）+ 固定 280dp 侧栏"这个上限一次性定死的，且原来 `resizetype="1"`（`ContentMinSize`）只对内容尺寸设下限，不设上限——即使代码里传更小的尺寸给窗口也不会让窗口收缩，只会在窗口比内容还小时把窗口撑大。
+
+**这不是新猜出来的机制，是查了 `pico-dev-knowledge` MCP 的 `declare-a-windowcontainer.md` 文档确认的**：窗口最终尺寸由 `defaultSize` 和 `Modifier.windowConstraints(...)`（在 `content` 参数收到的 `WindowContainerConstraintsScope`/`WindowContainerScope` receiver 上调用）共同决定；`resizetype="2"`（`ContentSize`）才会同时用 `windowConstraints` 的下限和上限，`"1"` 只用下限（上限被忽略）。
+
+改动：
+1. `AndroidManifest.xml`：`pico.spatial.windowcontainer.resizetype` 从 `"1"` 改成 `"2"`；`defaultsize` 从 `1040x580` 改成 `528x348`（开始页卡片 480×300 + 每边 24dp 外边距——只影响首帧,后续全靠下面第2点动态覆盖)。
+2. `BoardStage.kt`：函数签名从普通 `@Composable fun BoardStage()` 改成 `@Composable fun WindowContainerScope.BoardStage()`——`Modifier.windowConstraints` 是 `WindowContainerConstraintsScope` 的成员扩展函数，只有在这个 receiver 的作用域里才能解析到，而 `DefaultWindowContainer { content }` 的 `content` lambda receiver 正是 `WindowContainerScope`（实现了 `WindowContainerConstraintsScope`）。`Main.kt` 里 `DefaultWindowContainer { PicoTheme { BoardStage() } }` 完全没改——`PicoTheme` 的 content lambda 本身没有 receiver，所以外层 `DefaultWindowContainer` 提供的隐式 `WindowContainerScope` receiver 能穿透它，`BoardStage()` 调用点不需要显式传参就能解析成扩展函数调用。函数体内根据 `phase`（开始页 vs. 进行中/结算，按 `showStart` 布尔值分支）算出目标宽高，通过 `.windowConstraints(width=, height=)` 敷在根 `Box` 上，每次重组都会重新钉一次窗口尺寸：
+   - 开始页：直接用 `StartPanel.kt` 新导出的 `START_PANEL_WIDTH`/`START_PANEL_HEIGHT` 常量（480×300dp）+ 外边距。**同时把开始页的渲染也从"Row 左格子+ 右侧固定 280dp 空列"改成单独一个居中 `Box`**——如果只改尺寸不改布局，窗口收缩后原来固定 280dp 的右列会挤爆左边卡片的可用宽度。
+   - 进行中/结算：`LevelLibrary.forLevel(currentLevel)` 拿到当前关卡的 `cols`/`rows`，用新提取的 `boardSize(cols, rows)`（原来是 `BoardGridContent` 内联的 `boardWidth`/`boardHeight` 计算，现在两处共用同一个函数，避免尺寸公式在两处各写一遍、以后改一处忘了改另一处）算出棋盘尺寸，加上侧栏宽度（280dp）+ 行内间距（24dp）+外边距。**没有单独测 HUD/结算面板的高度**——`LevelLibrary` 5 关全部是 6 行，棋盘高度（515dp）恒定且明显比 HUD/结算面板内容高，直接拿棋盘高度当整体高度够用，没有必要为了这个再单独测一次侧栏高度。
+3. `StartPanel.kt`：把原来内联在 `.size(width=480.dp, height=300.dp)` 里的两个数字提成 `internal val START_PANEL_WIDTH`/`START_PANEL_HEIGHT`，给 `BoardStage.kt` 的窗口尺寸计算复用，避免两处数字各写一份、以后改一个忘了改另一个。
+
+**这不是新猜出来的设计意图，反而是补上了容器迁移时丢掉的东西**：`.spatialsdk/design-contract.md` 里棋盘那一行原文写的是"物理尺寸随关卡网格比例变化，最大约 0.62m×0.47m，小关卡按比例缩小"——Stage→WindowContainer 迁移那次改动把窗口尺寸钉死成了"按最宽关卡算的固定值"，这次是把"随关卡尺寸变化"这条本来就在契约里的约束找回来，不是新提的设计方向，所以没有进契约版本号（跟前两次纯配色改动一个先例，只有玩法范围变化才进版本号）。
+
+验证情况：`./gradlew assembleDebug` + `testDebugUnitTest` 全绿；确认打包后的 `AndroidManifest.xml` 里 `resizetype` 确实是 `"2"`。**同样卡在"agent 摸不了 SpatialUI"这条老限制上，没有任何真机/模拟器视觉截图**——窗口是否真的按预期收缩/随关卡变化，仍然需要人工装机确认（尤其要看第 1 关这种窄棋盘的关卡，以及从开始页进入游戏那一下窗口尺寸切换是否流畅、有没有跳动或裁切）。
+
+**2026-08-18 后续修复：这条窗口自适应尺寸改动引入了一个真 bug——点"开始游戏"没反应，根因是 `LaunchActivity` 缺了 `android:configChanges`。** 用户反馈"点击开始游戏无法正常开始"，附了一段真机/模拟器录屏（鼠标在模拟器实时窗口里点击，不是 adb 脚本模拟）。逐帧看录屏（`ffmpeg -vf fps=15` 抽帧）能看到完整时序：光标停在"开始游戏"按钮上→按钮出现悬停高亮→**按住期间整个窗口内容突然完全消失（纯 passthrough 房间背景，面板不见了）→零点几秒后窗口内容回来，但回到的是开始页，不是牌墙**。这个"内容整个消失又回来，回到的却是初始状态"的时序，跟 Android 的一条标准行为完全对得上：`WindowContainer` 尺寸变化本质上是一次 configuration change，如果宿主 `Activity` 没有在 manifest 里声明 `android:configChanges` 覆盖对应的维度，系统会**销毁并重建这个 Activity** 来套用新配置——而不是简单地把新配置回调给它。`BoardStage.kt` 里所有游戏状态（`phase`/`engine`/`clock`/`cumulativeScore` 等）都是 `remember { mutableStateOf(...) }`，Activity 一旦被系统重建，这些全部清零重新初始化，`phase` 弹回 `GamePhase.NotStarted`——这正是"点了开始游戏，短暂卡一下，又回到开始页"这个症状的成因：**点击其实生效了**（`onStart` 确实被调用，`phase` 确实短暂变成过 `Playing`），只是窗口从"开始页尺寸"跳到"牌墙尺寸"这个自适应尺寸切换本身，把整个 Activity 重启抹掉了。
+
+`AndroidManifest.xml` 里 `LaunchActivity` 原来完全没有 `configChanges` 属性——这在这次改动之前不是问题，因为窗口尺寸从来不会在运行时变化（这也是同工作区 `StockQuote` 项目至今不需要这个属性的原因：它声明了 `resizetype` 但代码里从来没调用过 `Modifier.windowConstraints`，窗口尺寸从头到尾是静态的）。但本 session 早些时候加的窗口自适应尺寸功能，本质上就是"运行时不断调用 `Modifier.windowConstraints(width=, height=)` 让窗口跟着 `phase`/关卡变"，这就把窗口尺寸变成了一个真正会在运行时改变的东西，缺 `configChanges` 这个坑就被踩中了。**修复依据不是猜测，是查了 SDK 自带的示例**：`declare-a-windowcontainer.md` 里两个用非默认 DSL 声明了 `resizeType` 的示例 Activity（`WindowContainerDSLStaticProp`/`WindowContainerDSLDynamicProp`）manifest 里都带着 `android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation"`；反编译 SDK 自己的 `com.pico.spatial.ui.platform.stub.SpatialStubActivity`（非默认 WindowContainer 缺省用的宿主 Activity）manifest 里也带同一组 flag（外加 `keyboard|keyboardHidden`，跟本项目无关没有照抄）。给 `LaunchActivity` 加上同一组 `configChanges` 就是照抄 SDK 自己对"会动态改尺寸的 WindowContainer"的标准处理方式，不是本项目独创的猜测性修复。
+
+**验证情况（已用可复现的 A/B 实验证实因果，不再是"看录屏推断"）**：因为模拟器合成不出点击事件（原因见下段），改用一个**临时诊断探针**绕开输入层验证——在 `BoardStage()` 里加一个 `LaunchedEffect`，3 秒后直接调 `startNewGame()`（走的是跟真实点击**完全同一条**代码路径：`phase=Playing` → `showStart=false` → `windowConstraints` 改变 → 窗口尺寸变化），同时用 `remember { UUID... }` 给每个 composition root 打一个唯一 id 打进 logcat——**id 变了就等于 composition（进而 Activity）被重建过**。两组对照结果：
+
+- **带 `configChanges`（修复后）**：`id=d643de` 全程不变，`phase=Playing level=1 engine=true` 稳定持续 4 秒以上，截图确认牌墙+顶部状态条正常渲染。
+- **手动去掉 `configChanges`（复现原 bug）**：`id=25eae9` 触发 auto-start 后 1.9 秒，logcat 出现一个**全新的 composition root `id=204194`，且 `phase=NotStarted`**（状态被抹掉）；再 1 秒后又出现第三个 `id=053d11`。也就是说这不只是"重建一次"，而是一个**震荡循环**：`phase=Playing` → 窗口变大 → Activity 重建 → `phase` 回到 `NotStarted` → 窗口变小 → 再次重建……这正好解释了用户录屏里"内容整个消失、又回来、回到开始页"那个闪烁时序。
+
+探针已经从代码里完整删除（`grep PROBE` 为 0），`configChanges` 已恢复，`./gradlew assembleDebug` + `testDebugUnitTest` 全绿，确认打包后的 manifest 里属性落在 `LaunchActivity` 上，装机启动后 crash buffer 干净、`topResumedActivity` 是自己。**另外这次顺带拿到了这轮 UI 重构（横向状态条 + 窗口自适应尺寸）的第一张干净截图**——牌墙上方状态条显示"关卡 1/5 / 剩余时间 / 分值 / 重新开始"，窗口紧贴内容不再空旷，视觉上符合预期。
+
+**仍然没有验证的**：真人用鼠标/真机实际点"开始游戏"这一下（探针验证的是点击**之后**的整条状态+尺寸路径，不含"点击事件本身能否被 SpatialUI 按钮接收"这一段——但用户录屏里 hover 高亮和按下态都正常出现过，说明点击接收本来就是通的，坏的一直是后面那段）。
+
+**这次调查顺带确认的一条模拟器环境限制（以后不要在这上面浪费时间）**：这台共享模拟器的 `virtual_input` 系统服务被 SELinux 拒绝访问 `/dev/uinput`（`avc: denied { write } for name="uinput" ... scontext=u:r:virtual_input:s0`，`PvrVirtualInput: couldn't open uinput errno=13`），这是烧录进 PICO 6.0.0 模拟器系统镜像里的问题（现建了一个全新 AVD 复现过同样的拒绝日志，证实不是这台共享实例的运行时状态问题，而是镜像本身的 sepolicy 缺陷），导致 agent 用 `adb shell input tap/swipe` 完全模拟不出任何点击/捏合事件（不止是"不准"，是从日志层面看事件根本没能被系统合成出来）。真人用鼠标在模拟器实时窗口里操作走的是另一条输入路径，不受这个 SELinux 拒绝影响（这也是为什么用户能看到 hover 高亮、agent 的 adb tap 却连 hover 都触发不了）。**结论：agent 永远别再试图用 `adb shell input` 去点 SpatialUI 组件**——这不是"点不准"的问题，是这版模拟器镜像根本合成不出事件。要验证点击**之后**的逻辑，用上面那种"临时探针直接调状态转移函数 + 唯一 id 追踪 composition 重建"的办法绕开输入层，这次证明了它非常有效；要验证点击本身，只能靠人。
+
+顺便留意（这次没验证）：从开始页到牌墙那一下窗口物理尺寸切换的过渡观感——配置变化已经不再重建 Activity 了，但 `Modifier.windowConstraints` 触发的窗口尺寸变化本身有没有肉眼可见的跳动/闪烁，仍然需要人眼确认。
+
+### 2026-08-18：右侧栏撤掉——倒计时/分值挪到牌墙上方，结算面板改成居中弹窗
+
+用户原话："进行结算时弹出结算信息，不要在右侧显示结算面板，倒计时以及分值显示在牌局上方"。用 brainstorming 技能先问了一个关键的范围边界问题（右侧那个常驻 280dp 栏——关卡号 N/5、"重新开始"按钮——挪完之后怎么处理），用户选了"整个撤掉，棋盘居中占满"这个推荐项，其余细节（弹窗要不要遮罩、状态条上的"重新开始"按钮结算时怎么处理）按合理设计直接落地，没有逐项确认——沿用这个项目里用户一贯的"自主设计、做完再看"授权。
+
+改动：
+1. **`HudPanel.kt` 整个重命名成 `TopStatusBar.kt`**：不是简单改内容，是形状变了（竖排侧栏 `Column` → 横排状态条 `Row`），文件名跟着改避免名不副实。`HudPanelContent(...)` 也跟着改名成 `TopStatusBarContent(...)`，三项数值（关卡/剩余时间/分值）从竖排三行改成横排三段（中间拿 SDK 的 `VerticalDivider` 分隔），宽度从固定 `200.dp` 改成 `fillMaxWidth()`，高度收进新常量 `TOP_STATUS_BAR_HEIGHT = 64.dp`。`onRestart` 参数从 `() -> Unit` 改成 `(() -> Unit)?`——传 `null` 就不渲染"重新开始"按钮，而不是渲染出来但禁用，见下面第 3 点。
+2. **`ResultPanelContent` 本身没有改一行**——它一直是一张独立的 280dp 卡片（`Modifier.width(280.dp).spacePanel(...)`），"弹窗"这件事完全是调用方（`BoardStage.kt`）怎么摆它决定的：现在这张卡片被摆在整个根 `Box` 的最上层（`Alignment.Center`），前面垫一层半透明遮罩 `Modifier.background(PicoTheme.colorScheme.fillSecondary.copy(alpha = 0.72f))`——遮罩颜色复用主题已有的 `fillSecondary`（窗口根画布色）调高不透明度，不是新起一个硬编码颜色，跟这个项目一贯"改派生视觉状态时复用已有语义色的 alpha，而不是发明新色值"的做法一致（`TileCell` 空槽位/`labelSecondary` 等三级文字都是这个套路）。
+3. **`BoardStage.kt` 的 `Row`（左侧牌墙权重 1f + 右侧固定 280dp 栏）整个改成 `Column`（状态条在上，`Spacer(CONTENT_GAP=16.dp)`，牌墙在下，牌墙那格用 `weight(1f)` 吃掉剩余高度）**。结算弹窗改成 `Column` 渲染完之后另起两个兄弟 `Box`（先遮罩、后弹窗内容）叠在最上面，Compose 里后声明的兄弟节点自然盖在先声明的上面，不需要额外的 z-index 机制。**遮罩本身没有加任何手势拦截**（没有 `clickable`/`pointerInput`）——这样做是安全的，前提是遮罩底下已经没有能响应的交互了：状态条的"重新开始"按钮在非 `Playing` 阶段传 `null` 直接不渲染（见上面第 1 点），牌墙自己的拖拽手势在 `frozen=true`（非 `Playing` 都算 frozen）时 `Modifier.pointerInput` 分支本来就整个不挂载——如果以后哪天要在遮罩显示时保留其他可交互元素，这个"靠别处禁用交互来保证遮罩安全"的假设就要重新检查。
+4. **窗口自适应尺寸计算（2026-08-18 早些时候那次改动引入的 `windowSize`）跟着改**：右侧栏宽度（原来的 `SIDE_COLUMN_WIDTH`）从宽度算式里整个删掉，宽度现在只等于棋盘宽度 + 左右各 24dp 外边距；高度从"棋盘高度 + 外边距"改成"`TOP_STATUS_BAR_HEIGHT`(64dp) + `CONTENT_GAP`(16dp) + 棋盘高度 + 外边距"，把状态条自己的高度和它跟牌墙之间的间距也算进去。原来的水平间距常量 `ROW_GAP` 改名成 `CONTENT_GAP`，语义从"牌墙到侧栏的水平间距"变成"状态条到牌墙的垂直间距"，数值从 24dp 调到 16dp（横排状态条比原来的整块侧栏矮很多，不需要那么大的呼吸间距）。
+
+验证情况：`./gradlew assembleDebug` + `testDebugUnitTest` 全绿。**依旧没有真机/模拟器视觉截图**——这次改动直接影响交互流程（结算弹窗出现时原来路径下的按钮消失、遮罩挡住牌墙），下一个 session/用户装机验证时，请额外确认：(a) 结算弹窗弹出瞬间窗口尺寸不会跳动（弹窗没有改变 `windowSize` 计算，理论上不会，但没有实测过），(b) 遮罩显示期间牌墙下面确实点不动、状态条上确实没有多余的按钮可点，(c) 从"下一关"/"重新挑战"点下去到下一关牌墙出现这段过渡看起来不突兀。
+
 ## 关键文件与职责
 
 - `app/src/main/java/tech/illusion/spacelianliankan/Main.kt` —— `mainApp` 入口：`DefaultWindowContainer { PicoTheme { BoardStage() } }`（2026-08-13 前是 `DefaultStage`）
-- `app/src/main/java/tech/illusion/spacelianliankan/content/BoardStage.kt` —— 游戏状态机（`GamePhase`）+ 牌墙网格渲染 + 拖拽手势，全部是纯 Compose（`Row` 布局，左侧 `weight(1f)` 放开始页/牌墙，右侧固定 `280.dp` 放 HUD/结算面板）。**没有 `Entity`/`TransformComponent`/`HMDTrackingProvider`/`SpatialView`/`AttachmentPanel` 了**——WindowContainer 是普通 2D 窗口，不需要头显高度标定或 3D 锚点定位，这些代码在 Stage→WindowContainer 迁移时整段删除
+- `app/src/main/java/tech/illusion/spacelianliankan/content/BoardStage.kt` —— 游戏状态机（`GamePhase`）+ 牌墙网格渲染 + 拖拽手势，全部是纯 Compose，`WindowContainerScope` 扩展函数（为了能调 `Modifier.windowConstraints(...)` 做窗口自适应尺寸）。布局（2026-08-18 起）：开始页单独居中一张卡；进行中/结算时，`Column` 里状态条（`TopStatusBarContent`）在上、牌墙在下，结算三种结局改成居中弹窗（半透明 `fillSecondary` 遮罩 + `ResultPanelContent`），**不再有常驻右侧栏**。**没有 `Entity`/`TransformComponent`/`HMDTrackingProvider`/`SpatialView`/`AttachmentPanel` 了**——WindowContainer 是普通 2D 窗口，不需要头显高度标定或 3D 锚点定位，这些代码在 Stage→WindowContainer 迁移时整段删除
 - `app/src/main/java/tech/illusion/spacelianliankan/content/SpaceTheme.kt` —— `SpaceLianliankanColorScheme`（固定深色太空配色，`defaultColorScheme(...)` 定制）+ `StarfieldBackground`（装饰性星空 Canvas）+ `Modifier.spacePanel(cornerRadius)`（四块卡片共用的表面：`fillPrimary` 底色 + `dividerLine` 描边，替代系统自适应玻璃）
-- `app/src/main/java/tech/illusion/spacelianliankan/content/StartPanel.kt` / `HudPanel.kt` / `ResultPanel.kt` —— 三块面板各自的 Compose 内容，表面都走上面的 `Modifier.spacePanel(...)`（2026-08-13 UI 重设计前是各自的 `backgroundMaterial(true, Material.Regular)`，系统自适应玻璃，跟固定太空主题矛盾，已统一替换）
+- `app/src/main/java/tech/illusion/spacelianliankan/content/StartPanel.kt` / `TopStatusBar.kt`（2026-08-18 前叫 `HudPanel.kt`，右侧栏撤掉后从竖排侧栏改成横排状态条，改了形状所以跟着改了文件名） / `ResultPanel.kt` —— 三块面板各自的 Compose 内容，表面都走上面的 `Modifier.spacePanel(...)`（2026-08-13 UI 重设计前是各自的 `backgroundMaterial(true, Material.Regular)`，系统自适应玻璃，跟固定太空主题矛盾，已统一替换）
 - `app/src/main/java/tech/illusion/spacelianliankan/content/MatchEffectRenderer.kt` —— 跟手的"抓取中"牌浮层（`CarriedTileOverlay`）+ 连通预览线（`ConnectLineOverlay`，画真实路径）+ 连不通提示条（`BlockedHintBanner`）+ `CARRIED_TILE_SCALE` 常量（拖拽视觉大小，跟 `overlapCell()` 判定共用同一个数字）
 - `app/src/main/java/tech/illusion/spacelianliankan/content/TileIcons.kt` —— 6 种形状的 Canvas 矢量绘制 + 4 种固定色相（`withVibrant(Vibrant.None)`）
 - `app/src/main/java/tech/illusion/spacelianliankan/game/MatchEngine.kt` —— 纯 Kotlin 游戏逻辑。`canConnect()` 现在是 `findPath() != null` 的薄封装；`findPath()` 用同一套 BFS 但额外记录前驱节点、重建真实路径给连线预览用；`generateBoard()`/`reshuffle()` 都改成有上限（200 次）的重试循环，发牌/洗牌后自检 `hasAnyValidMove()`，不满足就重来——修复前实测发牌卡死概率 3.5%-4.4%
@@ -55,7 +115,7 @@
 - `app/src/main/java/tech/illusion/spacelianliankan/game/GameClock.kt` —— 纯 Kotlin 单关倒计时
 - `app/src/main/java/tech/illusion/spacelianliankan/game/ProgressStore.kt` —— `SharedPreferences` 包一层，只存一个"历史最高分"整数
 - `app/src/main/java/tech/illusion/spacelianliankan/platform/{LaunchActivity,SpatialApplication}.kt` —— 模板生成的启动入口，未改动
-- `AndroidManifest.xml` —— `<activity>` 里的 meta-data 块已经从 `pico.spatial.stage.*` 换成 `pico.spatial.windowcontainer.*`（id/style/defaultsize=1040x580dp/resizetype/resizerestriction/worldscaletype/captionbar/materialbackground），照抄的是 `StockQuote` 项目的写法
+- `AndroidManifest.xml` —— `<activity>` 里的 meta-data 块已经从 `pico.spatial.stage.*` 换成 `pico.spatial.windowcontainer.*`（id/style/defaultsize/resizetype/resizerestriction/worldscaletype/captionbar/materialbackground），照抄的是 `StockQuote` 项目的写法。**`defaultsize`/`resizetype` 2026-08-18 起不再是"按最宽关卡定死的固定值"**——`defaultsize=528x348`（只影响首帧，即开始页卡片尺寸）+ `resizetype="2"`（`ContentSize`），配合 `BoardStage.kt` 每次重组用 `Modifier.windowConstraints(...)` 钉的动态尺寸，窗口跟着当前屏幕内容（开始页 vs. 当前关卡棋盘）实际收缩/放大
 
 ## 已验证的 Spatial SDK 能力
 
